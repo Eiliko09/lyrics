@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><title>Lyric Wall</title>
+<meta name="claude:search" content="Lyric Wall zeigt den Liedtext des gerade laufenden Spotify-Songs groß auf dem Bildschirm, Wort für Wort aufblinkend, vor Hintergrundbildern, die man selbst hinzufügen kann. Gedacht zum Spiegeln auf den Fernseher. Ähnlich wie ein Karaoke- oder Lyrics-Visualizer. Es gibt einen Demo-Modus ohne Anmeldung.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{color-scheme:dark;--fg:#fff;--dim:rgba(255,255,255,.35);--acc:#1ed760;--panel:rgba(18,18,22,.88);box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+html,body{height:100%;margin:0;background:#000;color:var(--fg);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;overflow:hidden}
+.bg{position:fixed;inset:0;background-size:cover;background-position:center;opacity:0;transition:opacity 1.6s;transform:scale(1.05)}
+.bg.on{opacity:1;animation:kb 24s ease-in-out infinite alternate}
+@keyframes kb{to{transform:scale(1.18) translate(-1.5%,-1%)}}
+.shade{position:fixed;inset:0;background:radial-gradient(ellipse at center,rgba(0,0,0,.35),rgba(0,0,0,.78))}
+#stage{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:6vmin;text-align:center}
+#line{font-weight:800;font-size:clamp(28px,7vw,110px);line-height:1.15;max-width:90vw}
+#line span{display:inline-block;margin:0 .14em;color:var(--dim);transition:color .15s,transform .15s}
+#line span.on{color:var(--fg)}
+#line span.now{color:var(--acc);transform:scale(1.25);text-shadow:0 0 .5em var(--acc)}
+#line.single span{display:none}#line.single span.now{display:inline-block;font-size:1.6em}
+#next{margin-top:4vmin;font-size:clamp(16px,2.6vw,38px);color:var(--dim);font-weight:600}
+#info{position:fixed;left:4vmin;bottom:4vmin;font-size:clamp(13px,1.6vw,22px);opacity:.8}
+#info b{display:block;font-size:1.25em}
+#tap{position:fixed;right:3vmin;top:max(3vmin,env(safe-area-inset-top,0px));width:44px;height:44px;border-radius:50%;border:0;background:rgba(0,0,0,.4);color:#fff;font-size:20px}
+#panel{position:fixed;left:0;right:0;bottom:0;max-height:75%;overflow:auto;background:var(--panel);backdrop-filter:blur(14px);padding:18px 18px calc(18px + env(safe-area-inset-bottom,0px));transform:translateY(105%);transition:transform .3s;border-radius:18px 18px 0 0}
+#panel.open{transform:none}
+#panel h3{margin:14px 0 6px;font-size:14px;color:var(--acc);text-transform:uppercase;letter-spacing:.08em}
+#panel h3:first-child{margin-top:0}
+button,select,input[type=text]{font:inherit;padding:10px 14px;border-radius:10px;border:1px solid #444;background:#222;color:#fff;margin:3px 3px 3px 0}
+button.p{background:var(--acc);color:#000;border:0;font-weight:700}
+.thumbs{display:flex;gap:8px;flex-wrap:wrap}.thumbs div{width:64px;height:44px;border-radius:6px;background-size:cover;position:relative}
+.thumbs i{position:absolute;top:-6px;right:-6px;background:#c33;border-radius:50%;width:20px;height:20px;font-style:normal;font-size:13px;text-align:center;line-height:20px}
+small{color:#aaa;display:block;margin-top:6px;line-height:1.4}
+#msg{color:#ffb454;font-size:13px;min-height:1em}
+</style></head><body>
+<div id="bgs"></div><div class="shade"></div>
+<div id="stage"><div id="line"></div><div id="next"></div></div>
+<div id="info"></div>
+<button id="tap" aria-label="Einstellungen">⚙</button>
+<div id="panel">
+<h3>Musik</h3>
+<div id="login">
+<input type="text" id="cid" placeholder="Spotify Client-ID" size="34">
+<button class="p" id="btnLogin">Mit Spotify anmelden</button>
+</div>
+<button id="btnOut" style="display:none">Abmelden</button>
+<button id="btnDemo">Demo ohne Anmeldung</button>
+<div id="msg"></div>
+<small>Redirect-URI für das Spotify-Dashboard: <span id="redir"></span></small>
+<h3>Text-Effekt</h3>
+<select id="mode"><option value="pop">Wörter leuchten nacheinander auf</option><option value="single">Immer nur ein Wort, riesig</option><option value="plain">Ganze Zeile, ohne Effekt</option></select>
+<h3>Hintergründe</h3>
+<div class="thumbs" id="thumbs"></div>
+<button id="btnAdd">+ Bilder hinzufügen</button><input type="file" id="file" accept="image/*" multiple hidden>
+<label style="display:block;margin-top:6px"><input type="checkbox" id="cover"> Album-Cover als Hintergrund</label>
+<h3>Anzeige</h3>
+<button id="btnFs">Vollbild</button>
+<small>Zum Fernseher: Bildschirm per AirPlay oder Chromecast spiegeln, dann Vollbild. Tippe aufs Zahnrad, um dieses Menü zu schließen.</small>
+</div>
+<script>
+const $=s=>document.querySelector(s);
+function ls(k,v){try{if(v===undefined)return localStorage.getItem(k);v===null?localStorage.removeItem(k):localStorage.setItem(k,v)}catch(e){return null}}
+const REDIR=location.origin+location.pathname;$('#redir').textContent=REDIR;$('#cid').value=ls('cid')||'';
+const msg=t=>$('#msg').textContent=t||'';
+const DEF=['linear-gradient(135deg,#1b2a6b,#8a2be2)','linear-gradient(135deg,#0f2027,#2c5364)','linear-gradient(135deg,#42275a,#734b6d)','linear-gradient(135deg,#7f1d1d,#f97316)'];
+let bgs=DEF.map(v=>({v,css:v})),bi=-1,cover=null;
+function drawBgs(){$('#thumbs').innerHTML='';bgs.forEach((b,i)=>{const d=document.createElement('div');d.style.backgroundImage=b.css.startsWith('url')?b.css:'none';if(!b.css.startsWith('url'))d.style.background=b.css;if(b.user){const x=document.createElement('i');x.textContent='×';x.onclick=()=>{bgs.splice(i,1);drawBgs()};d.appendChild(x)}$('#thumbs').appendChild(d)})}
+function showBg(css){const e=document.createElement('div');e.className='bg';e.style.background=css.startsWith('url')?css+' center/cover':css;$('#bgs').appendChild(e);requestAnimationFrame(()=>requestAnimationFrame(()=>e.classList.add('on')));const all=$('#bgs').children;while(all.length>2)all[0].remove();if(all.length>1)all[all.length-2].classList.remove('on')}
+function nextBg(){if(cover&&$('#cover').checked){showBg('url('+cover+')');return}bi=(bi+1)%bgs.length;showBg(bgs[bi].css)}
+setInterval(nextBg,14000);nextBg();drawBgs();
+$('#btnAdd').onclick=()=>$('#file').click();
+$('#file').onchange=e=>{for(const f of e.target.files)bgs.push({user:1,css:'url('+URL.createObjectURL(f)+')'});drawBgs();bi=bgs.length-2;nextBg()};
+$('#cover').onchange=nextBg;
+$('#tap').onclick=()=>$('#panel').classList.toggle('open');
+$('#btnFs').onclick=()=>{const d=document.documentElement;document.fullscreenElement?document.exitFullscreen():(d.requestFullscreen||d.webkitRequestFullscreen||(()=>msg('Vollbild wird hier nicht unterstützt')) ).call(d)};
+$('#mode').value=ls('mode')||'pop';$('#mode').onchange=e=>{ls('mode',e.target.value);cur=-1};
+
+/* Spotify PKCE */
+const rnd=n=>[...crypto.getRandomValues(new Uint8Array(n))].map(x=>'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'[x%62]).join('');
+const b64=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+$('#btnLogin').onclick=async()=>{const cid=$('#cid').value.trim();if(!cid)return msg('Bitte zuerst die Client-ID eintragen.');ls('cid',cid);const v=rnd(64);ls('ver',v);const ch=b64(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(v)));location.href='https://accounts.spotify.com/authorize?'+new URLSearchParams({client_id:cid,response_type:'code',redirect_uri:REDIR,code_challenge_method:'S256',code_challenge:ch,scope:'user-read-currently-playing user-read-playback-state'})};
+async function tokenReq(p){const r=await fetch('https://accounts.spotify.com/api/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({client_id:ls('cid'),...p})});const j=await r.json();if(!j.access_token)throw 0;ls('tok',j.access_token);ls('exp',Date.now()+j.expires_in*1000-60000);if(j.refresh_token)ls('ref',j.refresh_token)}
+async function token(){if(+ls('exp')>Date.now())return ls('tok');await tokenReq({grant_type:'refresh_token',refresh_token:ls('ref')});return ls('tok')}
+$('#btnOut').onclick=()=>{['tok','exp','ref'].forEach(k=>ls(k,null));location.reload()};
+(async()=>{const c=new URLSearchParams(location.search).get('code');if(c){try{await tokenReq({grant_type:'authorization_code',code:c,redirect_uri:REDIR,code_verifier:ls('ver')})}catch(e){msg('Anmeldung fehlgeschlagen. Stimmen Client-ID und Redirect-URI?')}history.replaceState(null,'',REDIR)}
+if(ls('ref')){$('#login').style.display='none';$('#btnOut').style.display='';poll();setInterval(poll,3000)}else $('#panel').classList.add('open')})();
+
+/* Wiedergabe-Zustand */
+let T={id:null,prog:0,ts:0,play:false,dur:0},lines=[],demo=false;
+async function poll(){if(demo)return;try{const r=await fetch('https://api.spotify.com/v1/me/player/currently-playing',{headers:{Authorization:'Bearer '+await token()}});if(r.status!==200){T.play=false;if(r.status===204)setInfo('','Nichts läuft gerade – starte einen Song in Spotify');return}const j=await r.json(),i=j.item;if(!i)return;T.prog=j.progress_ms/1000;T.ts=performance.now();T.play=j.is_playing;T.dur=i.duration_ms/1000;if(i.id!==T.id){T.id=i.id;const a=i.artists.map(x=>x.name).join(', ');setInfo(i.name,a);cover=i.album&&i.album.images[0]&&i.album.images[0].url;if($('#cover').checked)nextBg();loadLyrics(i.name,i.artists[0].name,Math.round(T.dur))}}catch(e){msg('Spotify nicht erreichbar (Netzwerk oder Anmeldung).')}}
+function setInfo(a,b){$('#info').innerHTML=a?'<b></b>':'';if(a)$('#info b').textContent=a;$('#info').append(b)}
+function parseLrc(s){const out=[];for(const l of s.split('\n')){const m=l.match(/^\[(\d+):(\d+(?:\.\d+)?)\](.*)/);if(m&&m[3].trim())out.push({t:+m[1]*60+ +m[2],w:m[3].trim().split(/\s+/)})}return out}
+async function loadLyrics(n,a,d){lines=[];cur=-1;$('#line').textContent='';$('#next').textContent='';try{const r=await fetch('https://lrclib.net/api/get?'+new URLSearchParams({track_name:n,artist_name:a,duration:d}));const j=await r.json();lines=j.syncedLyrics?parseLrc(j.syncedLyrics):[];if(!lines.length)$('#line').textContent='♪ Kein zeitlich synchroner Text gefunden'}catch(e){$('#line').textContent='♪ Text konnte nicht geladen werden'}}
+
+/* Demo */
+const DL=['[00:01.0]Willkommen in der Lyric Wall','[00:05.0]Jedes Wort leuchtet genau im Takt','[00:10.0]Tippe aufs Zahnrad für neue Hintergründe','[00:15.0]Spiegle alles auf deinen Fernseher','[00:20.0]Und lass die Musik für dich sprechen','[00:25.0]Ganz nach deinem Geschmack'].join('\n');
+$('#btnDemo').onclick=()=>{demo=true;lines=parseLrc(DL);cur=-1;T={id:'d',prog:0,ts:performance.now(),play:true,dur:30};setInfo('Demo-Song','Lyric Wall');$('#panel').classList.remove('open')};
+
+/* Anzeige */
+let cur=-1,lastW=-1;
+function frame(){requestAnimationFrame(frame);if(!lines.length)return;let pos=T.prog+(T.play?(performance.now()-T.ts)/1000:0);if(demo&&pos>30){T.prog=0;T.ts=performance.now();pos=0}
+let i=-1;for(let k=0;k<lines.length;k++)if(lines[k].t<=pos)i=k;else break;
+const el=$('#line');
+if(i<0){if(cur!==-2){el.textContent='';$('#next').textContent=lines[0].w.join(' ');cur=-2}return}
+if(i!==cur){cur=i;lastW=-1;el.className=$('#mode').value==='single'?'single':'';el.innerHTML='';lines[i].w.forEach(w=>{const s=document.createElement('span');s.textContent=w;el.appendChild(s)});$('#next').textContent=lines[i+1]?lines[i+1].w.join(' '):''}
+const m=$('#mode').value,ws=el.children;if(m==='plain'){for(const s of ws)s.className='on';return}
+const L=lines[i],end=lines[i+1]?Math.min(lines[i+1].t,L.t+7):L.t+4,span=Math.max(.8,(end-L.t)*.85),n=ws.length,w=Math.min(n-1,Math.floor((pos-L.t)/span*n));
+if(w!==lastW){lastW=w;for(let k=0;k<n;k++)ws[k].className=k<w?'on':k===w?'on now':''}}
+requestAnimationFrame(frame);
+</script></body></html>
