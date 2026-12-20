@@ -28,11 +28,12 @@ button.p{background:var(--acc);color:#000;border:0;font-weight:700}
 .thumbs{display:flex;gap:8px;flex-wrap:wrap}.thumbs div{width:64px;height:44px;border-radius:6px;background-size:cover;position:relative}
 .thumbs i{position:absolute;top:-6px;right:-6px;background:#c33;border-radius:50%;width:20px;height:20px;font-style:normal;font-size:13px;text-align:center;line-height:20px}
 small{color:#aaa;display:block;margin-top:6px;line-height:1.4}
+#status{position:fixed;left:4vmin;right:4vmin;top:max(3vmin,env(safe-area-inset-top,0px));font-size:clamp(13px,1.8vw,22px);color:#ffb454;text-align:left;padding-right:56px}
 #msg{color:#ffb454;font-size:13px;min-height:1em}
 </style></head><body>
 <div id="bgs"></div><div class="shade"></div>
 <div id="stage"><div id="line"></div><div id="next"></div></div>
-<div id="info"></div>
+<div id="info"></div><div id="status"></div>
 <button id="tap" aria-label="Einstellungen">⚙</button>
 <div id="panel">
 <h3>Musik</h3>
@@ -84,7 +85,13 @@ if(ls('ref')){$('#login').style.display='none';$('#btnOut').style.display='';pol
 
 /* Wiedergabe-Zustand */
 let T={id:null,prog:0,ts:0,play:false,dur:0},lines=[],demo=false;
-async function poll(){if(demo)return;try{const r=await fetch('https://api.spotify.com/v1/me/player/currently-playing',{headers:{Authorization:'Bearer '+await token()}});if(r.status!==200){T.play=false;if(r.status===204)setInfo('','Nichts läuft gerade – starte einen Song in Spotify');return}const j=await r.json(),i=j.item;if(!i)return;T.prog=j.progress_ms/1000;T.ts=performance.now();T.play=j.is_playing;T.dur=i.duration_ms/1000;if(i.id!==T.id){T.id=i.id;const a=i.artists.map(x=>x.name).join(', ');setInfo(i.name,a);cover=i.album&&i.album.images[0]&&i.album.images[0].url;if($('#cover').checked)nextBg();loadLyrics(i.name,i.artists[0].name,Math.round(T.dur))}}catch(e){msg('Spotify nicht erreichbar (Netzwerk oder Anmeldung).')}}
+const status=t=>{$('#status').textContent=t||''};
+async function poll(){if(demo)return;try{const r=await fetch('https://api.spotify.com/v1/me/player/currently-playing',{headers:{Authorization:'Bearer '+await token()}});
+if(r.status===204){T.play=false;return status('Nichts läuft gerade. Starte einen Song in Spotify.')}
+if(r.status!==200){T.play=false;let d='';try{d=(await r.text()).slice(0,140)}catch(e){}return status('Spotify-Fehler '+r.status+'. '+d)}
+const j=await r.json(),i=j.item;if(!i)return status('Gerade läuft kein Song (Werbung oder Podcast?).');
+status('');T.prog=j.progress_ms/1000;T.ts=performance.now();T.play=j.is_playing;T.dur=i.duration_ms/1000;
+if(i.id!==T.id){T.id=i.id;const a=i.artists.map(x=>x.name).join(', ');setInfo(i.name,a);cover=i.album&&i.album.images[0]&&i.album.images[0].url;if($('#cover').checked)nextBg();loadLyrics(i.name,i.artists[0].name,Math.round(T.dur))}}catch(e){status('Verbindungsfehler: '+(e&&e.message?e.message:'Anmeldung abgelaufen? Im Menü abmelden und neu anmelden.'))}}
 function setInfo(a,b){$('#info').innerHTML=a?'<b></b>':'';if(a)$('#info b').textContent=a;$('#info').append(b)}
 function parseLrc(s){const out=[];for(const l of s.split('\n')){const m=l.match(/^\[(\d+):(\d+(?:\.\d+)?)\](.*)/);if(m&&m[3].trim())out.push({t:+m[1]*60+ +m[2],w:m[3].trim().split(/\s+/)})}return out}
 async function loadLyrics(n,a,d){lines=[];cur=-1;$('#line').textContent='';$('#next').textContent='';try{const r=await fetch('https://lrclib.net/api/get?'+new URLSearchParams({track_name:n,artist_name:a,duration:d}));const j=await r.json();lines=j.syncedLyrics?parseLrc(j.syncedLyrics):[];if(!lines.length)$('#line').textContent='♪ Kein zeitlich synchroner Text gefunden'}catch(e){$('#line').textContent='♪ Text konnte nicht geladen werden'}}
